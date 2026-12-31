@@ -438,9 +438,21 @@
             cursor: pointer;
         }
 
-        .contact-send:disabled { opacity: 0.65; cursor: wait; }
-        .contact-status { margin-top: 14px; margin-bottom: 0; }
-        .contact-honey { display: none !important; }
+        .contact-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px 20px;
+        }
+
+        .contact-destination, .contact-status {
+            font-size: 0.9em;
+            overflow-wrap: anywhere;
+        }
+
+        .contact-destination { margin-bottom: 18px; }
+        .contact-destination a { color: inherit; text-decoration: underline; }
+        .contact-status:not(:empty) { margin-top: 14px; }
 
         /* Rich text styles */
         .description h3 {
@@ -754,11 +766,8 @@
                         <h2 id="contact-heading">Tell me about your project.</h2>
                         <button type="button" class="text-link" data-close-contact aria-label="Close contact form">Close</button>
                     </div>
-                    <form id="contact-form" action="https://formsubmit.co/colechandler0@gmail.com" method="POST">
-                        <input type="hidden" name="_subject" value="New project inquiry — thecolechandler.com">
-                        <input type="hidden" name="_template" value="table">
-                        <input type="hidden" name="_captcha" value="false">
-                        <input type="text" name="_honey" class="contact-honey" tabindex="-1" autocomplete="off" aria-hidden="true">
+                    <form id="contact-form" method="dialog">
+                        <p class="contact-destination">Send from your email app to <a id="contact-recipient" href="mailto:hello@thecolechandler.com">hello@thecolechandler.com</a>.</p>
                         <label for="contact-name">Name
                             <input id="contact-name" name="name" autocomplete="name" maxlength="120" required autofocus>
                         </label>
@@ -768,7 +777,10 @@
                         <label for="contact-message">Message
                             <textarea id="contact-message" name="message" maxlength="5000" placeholder="What are you working on?" required></textarea>
                         </label>
-                        <button class="contact-send" type="submit">Send message</button>
+                        <div class="contact-actions">
+                            <button class="contact-send" type="submit">Open email draft</button>
+                            <button type="button" class="text-link" id="contact-copy">Copy message</button>
+                        </div>
                         <p class="contact-status" id="contact-status" role="status" aria-live="polite"></p>
                     </form>
                 </dialog>`;
@@ -785,45 +797,50 @@
             });
             setupGalleryDrag();
             document.querySelector('[data-close-contact]').addEventListener('click', () => dialog.close());
-            document.getElementById('contact-form').addEventListener('submit', sendInquiry);
-        }
-
-        async function sendInquiry(event) {
-            event.preventDefault();
-            const form = event.currentTarget;
-            const button = form.querySelector('[type="submit"]');
+            const form = document.getElementById('contact-form');
+            const recipient = document.getElementById('contact-recipient');
             const status = document.getElementById('contact-status');
-            if (button.disabled) return;
-            const payload = Object.fromEntries(new FormData(form));
-            if (payload._honey) return;
-            payload._replyto = payload.email;
-            button.disabled = true;
-            button.textContent = 'Sending…';
-            form.setAttribute('aria-busy', 'true');
-            status.textContent = '';
-            const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), 20000);
-            try {
-                const response = await fetch(form.action.replace('formsubmit.co/', 'formsubmit.co/ajax/'), {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-                    body: JSON.stringify(payload),
-                    signal: controller.signal
-                });
-                const result = await response.json();
-                if (!response.ok || ![true, 'true'].includes(result.success) || /activat/i.test(result.message || '')) {
-                    throw new Error('Delivery not confirmed');
-                }
-                form.reset();
-                status.textContent = 'Message sent. Thanks—I’ll be in touch.';
-            } catch (error) {
-                status.textContent = 'Your message couldn’t be sent. Please try again in a moment.';
-            } finally {
-                clearTimeout(timeout);
-                button.disabled = false;
-                button.textContent = 'Send message';
-                form.removeAttribute('aria-busy');
+
+            function inquiryText() {
+                const fields = new FormData(form);
+                const message = fields.get('message').trim();
+                if (!message) return '';
+                return [message, '', fields.get('name').trim(), fields.get('email').trim()]
+                    .join('\n').trim().replace(/\n/g, '\r\n');
             }
+
+            form.addEventListener('input', () => { status.textContent = ''; });
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                const message = inquiryText();
+                if (!message) {
+                    status.textContent = 'Enter your message first.';
+                    return;
+                }
+                const subject = encodeURIComponent('New project inquiry — thecolechandler.com');
+                const body = encodeURIComponent(message);
+                const draft = recipient.href + '?subject=' + subject + '&body=' + body;
+                if (draft.length > 2000) {
+                    status.textContent = 'This message is too long for an email link. Copy it, then paste it into an email to ' + recipient.textContent + '.';
+                    return;
+                }
+                status.textContent = 'Finish sending in your email app. If it didn’t open, copy your message and email it to ' + recipient.textContent + '.';
+                window.location.href = draft;
+            });
+
+            document.getElementById('contact-copy').addEventListener('click', async () => {
+                const message = inquiryText();
+                if (!message) {
+                    status.textContent = 'Enter a message to copy.';
+                    return;
+                }
+                try {
+                    await navigator.clipboard.writeText(message);
+                    status.textContent = 'Copied. Paste into an email to ' + recipient.textContent + '.';
+                } catch {
+                    status.textContent = 'Select and copy your message, then email it to ' + recipient.textContent + '.';
+                }
+            });
         }
 
         // Load the profile data
